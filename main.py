@@ -4,6 +4,7 @@ import logging
 import html
 import re
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 
 import requests
 import pandas as pd
@@ -176,6 +177,7 @@ def telegram(message, reply_markup=None):
                 logging.error("Telegram API rejected the message (ok=false).")
                 return False
 
+        logging.info("Telegram message delivered successfully.")
         return True
 
     except (requests.RequestException, ValueError) as exc:
@@ -1543,14 +1545,40 @@ def format_watch_research_report(r, reason):
     )
 
 
-def format_gavin_style_observation(r, mtf_text, confidence_label, horizon_rows=None):
-    """Compact Telegram card with completed historical windows, never forecasts."""
-    if r.get("signal") == "BULLISH":
+def format_gavin_style_observation(r, mtf_text=None, confidence_label=None, horizon_rows=None):
+    """Format a non-actionable research observation with completed historical windows."""
+    signal = r.get("signal")
+    if signal == "BULLISH":
         direction = "BULLISH INDICATOR OBSERVATION 🟢"
-    elif r.get("signal") == "BEARISH":
+    elif signal == "BEARISH":
         direction = "BEARISH INDICATOR OBSERVATION 🔴"
     else:
         direction = "WATCH — RESEARCH ONLY 🟡"
+
+    try:
+        candle_stamp = pd.to_datetime(
+            r.get("candle_time"), utc=True, errors="raise"
+        ).tz_convert("Asia/Amman")
+        jordan_clock = candle_stamp.strftime("%Y-%m-%d %I:%M %p")
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    symbol = str(r.get("symbol") or "").strip()
+    timeframe = str(r.get("timeframe") or "").strip()
+    if not symbol or not timeframe:
+        return None
+
+    labels = {
+        "1m": "1 Minute", "1min": "1 Minute", "1 minute": "1 Minute",
+        "2m": "2 Minutes", "2min": "2 Minutes", "2 minutes": "2 Minutes",
+        "3m": "3 Minutes", "3min": "3 Minutes", "3 minutes": "3 Minutes",
+        "5m": "5 Minutes", "5min": "5 Minutes", "5 minutes": "5 Minutes",
+        "10m": "10 Minutes", "10min": "10 Minutes", "10 minutes": "10 Minutes",
+        "15m": "15 Minutes", "15min": "15 Minutes", "15 minutes": "15 Minutes",
+        "30m": "30 Minutes", "30min": "30 Minutes", "30 minutes": "30 Minutes",
+        "1h": "1 Hour", "60min": "1 Hour",
+    }
+    timeframe_label = labels.get(timeframe.lower(), timeframe)
 
     horizon_rows = horizon_rows or {}
     horizon_lines = []
@@ -1564,22 +1592,19 @@ def format_gavin_style_observation(r, mtf_text, confidence_label, horizon_rows=N
             horizon_lines.append(f"{minutes}m: N/A")
 
     return (
-        "🐅 PUNJAB AI SIGNALS — " + str(r.get("timeframe", "N/A")) + "\\n"
-        "🧪 PAPER RESEARCH / DEMO ONLY — NO ORDERS\\n\\n"
-        f"📊 {r.get('symbol', 'UNKNOWN')}\\n"
-        f"⏱ {r.get('timeframe', 'N/A')} timeframe\\n"
+        "🐅 PUNJAB AI RESEARCH — " + timeframe_label + "\\n"
+        "🧪 EDUCATIONAL OBSERVATION ONLY — NO ORDERS\\n\\n"
+        f"📊 {symbol}\\n"
+        f"🕒 Jordan Time: {jordan_clock}\\n"
+        f"⏱ Timeframe: {timeframe_label}\\n"
         f"🧭 {direction}\\n"
-        f"🔎 {confidence_label}\\n"
-        f"📌 MTF: {mtf_text}\\n"
-        f"📈 Research scores: {r.get('bull_score', 0)}/6 vs {r.get('bear_score', 0)}/6\\n"
-        f"📉 RSI (14): {r.get('rsi', float('nan')):.2f} — {rsi_zone_status(r.get('rsi', float('nan')))}\\n"
-        f"📊 ADX (14): {r.get('adx', float('nan')):.2f} — {adx_strength_status(r.get('adx', float('nan')))}\\n"
-        f"💹 Last completed price: {r.get('price', float('nan')):.6f}\\n"
-        f"📚 Market regime: {r.get('market_regime', {}).get('label', 'UNKNOWN')}\\n"
-        "📚 LAST COMPLETED PRICE WINDOWS — HISTORICAL ONLY\\n"
+        f"🔎 {confidence_label or 'RESEARCH ONLY'}\\n"
+        f"📌 MTF: {mtf_text or 'Not supplied'}\\n"
+        "📚 COMPLETED HISTORICAL PRICE WINDOWS — NOT A FORECAST\\n"
         + " | ".join(horizon_lines) + "\\n"
-        f"🕒 Completed candle: {r.get('candle_time', 'UNKNOWN')}\\n\\n"
-        "⚠️ UP/DOWN shows completed past price movement only; it does not predict what happens next or provide entry timing. No orders are placed."
+        f"🕯 Completed candle: {r.get('candle_time', 'UNKNOWN')}\\n\\n"
+        "⚠️ Historical observations do not predict future movement or provide entry timing. "
+        "No financial instructions or orders are provided."
     )
 
 
@@ -1769,7 +1794,7 @@ def format_single_telegram_brief(
         + "1-minute candles; UP/DOWN describes completed past windows only.\n"
         + ("\n".join(horizon_lines) if horizon_lines else "Insufficient 1-minute data")
         + "\nLead-time before a future move: NOT MEASURED — no entry timing or BUY/SELL instruction is generated.\n"
-        + f"Research brief generated (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}\n"
+        + f"Research brief generated: {datetime.now(ZoneInfo('Asia/Amman')).strftime('%Y-%m-%d %H:%M:%S')} Jordan time\n"
         + "\n\nDATA / MARKET CONTEXT\n"
         + f"Quality: {compact_counts(quality)}\n"
         + f"Regimes: {compact_counts(regimes)}\n"
@@ -1783,6 +1808,9 @@ def format_single_telegram_brief(
         + f"Directional hit rate: {hit_rate_text}\n"
         + f"Scanner health: {health_status} ({completion:.1f}%) | processing errors: {errors} | new records: {new_records}\n"
         + f"MTF gate: {mtf_diagnostics.get('passed', 0)} passed / {mtf_diagnostics.get('candidates', 0)} candidates\n"
+        + "MTF decision reasons: "
+        + (", ".join(f"{name} {count}" for name, count in sorted(mtf_diagnostics.get("reasons", {}).items(), key=lambda pair: (-pair[1], pair[0]))) or "No directional candidates")
+        + "\n"
         + f"Holdout sample leaders: {backtest_line}\n"
         + "\nNo live calendar feed is assumed; events appear only when source-attributed rows are configured.\n"
         + "\nHistorical diagnostics only. Not a prediction or recommendation. No orders are placed."
@@ -1952,7 +1980,14 @@ def main():
                 result,
                 f"MTF not confirmed: {decision['votes']}/{decision['scanned']} timeframes agree; {decision['reason']}"
             )
-            telegram_watch_observations.append(result)
+            # Complete, fresh directional cohorts can be delivered as paper-demo
+            # observations even without strict MTF confirmation. Incomplete or
+            # stale cohorts remain suppressed.
+            telegram_confirmed_observations.append(result)
+            logging.info(
+                "Queued complete MTF-blocked directional DEMO observation for Telegram: %s %s.",
+                result.get("symbol"), result.get("timeframe")
+            )
             continue
         else:
             logging.info(
@@ -1970,12 +2005,8 @@ def main():
             if discord_report is not None and discord(discord_report):
                 discord_sent += 1
 
-    for result in pending_watch_notifications:
-        watch_report = format_watch_research_report(
-            result,
-            "Directional indicators are developing, but the strict directional threshold was not met."
-        )
-        telegram_watch_observations.append(result)
+    # WATCH observations are intentionally omitted from Telegram cards.
+    telegram_watch_observations = []
 
     logging.info(
         "MTF filter blocked %s candidates; %s incomplete.",
@@ -2098,33 +2129,8 @@ def main():
             telegram_sent += 1
         time.sleep(0.15)
 
-    for result in telegram_watch_observations:
-        same_market = [item for item in scan_results if item.get("symbol") == result.get("symbol")]
-        decision = mtf_decision(result, same_market)
-        mtf_text = f"{decision['votes']}/{decision['scanned']} timeframes; not confirmed"
-        card = format_gavin_style_observation(
-            result, mtf_text, "RESEARCH WATCH — NOT A BUY/SELL SIGNAL",
-            horizon_observations.get(result.get("symbol"), {})
-        )
-        if telegram(card):
-            telegram_sent += 1
-        time.sleep(0.15)
+    # Telegram is intentionally limited to the two minimal UP/DOWN demo cards. The full scan brief is not sent.
 
-    brief = format_single_telegram_brief(
-        scan_results=scan_results,
-        confirmed_observations=telegram_confirmed_observations,
-        watch_observations=telegram_watch_observations,
-        scanner_health=scanner_health,
-        calendar_context=calendar_context,
-        accuracy=accuracy,
-        backtest_results=backtest_results,
-        mtf_diagnostics=mtf_diagnostics,
-        errors=errors,
-        new_records=new_records,
-        horizon_observations=horizon_observations,
-    )
-    if telegram(brief[:3900]):
-        telegram_sent += 1
 
     # Cross-market research is descriptive only and uses aligned completed-candle returns.
     anomaly_count = sum(
