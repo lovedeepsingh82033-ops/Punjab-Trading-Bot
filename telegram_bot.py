@@ -86,7 +86,8 @@ def send_message(chat_id, message, reply_markup=None):
         f"{API_URL}/sendMessage",
         data={
             "chat_id": chat_id,
-            "text": message
+            "text": message,
+            **({"reply_markup": json.dumps(reply_markup)} if reply_markup else {})
         },
         timeout=20
     )
