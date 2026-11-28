@@ -1546,14 +1546,14 @@ def format_watch_research_report(r, reason):
 
 
 def format_gavin_style_observation(r, mtf_text=None, confidence_label=None, horizon_rows=None):
-    """Format a minimal educational UP/DOWN demo observation in Jordan local time."""
+    """Format a non-actionable research observation with completed historical windows."""
     signal = r.get("signal")
     if signal == "BULLISH":
-        demo_label, direction = "🟢 UP DEMO", "🟢 ⬆️ UP"
+        direction = "BULLISH INDICATOR OBSERVATION 🟢"
     elif signal == "BEARISH":
-        demo_label, direction = "🔴 DOWN DEMO", "🔴 ⬇️ DOWN"
+        direction = "BEARISH INDICATOR OBSERVATION 🔴"
     else:
-        return None
+        direction = "WATCH — RESEARCH ONLY 🟡"
 
     try:
         candle_stamp = pd.to_datetime(
@@ -1567,8 +1567,6 @@ def format_gavin_style_observation(r, mtf_text=None, confidence_label=None, hori
     timeframe = str(r.get("timeframe") or "").strip()
     if not symbol or not timeframe:
         return None
-    if not symbol.upper().endswith("OTC"):
-        symbol = f"{symbol} — OTC"
 
     labels = {
         "1m": "1 Minute", "1min": "1 Minute", "1 minute": "1 Minute",
@@ -1581,13 +1579,34 @@ def format_gavin_style_observation(r, mtf_text=None, confidence_label=None, hori
         "1h": "1 Hour", "60min": "1 Hour",
     }
     timeframe_label = labels.get(timeframe.lower(), timeframe)
+
+    horizon_rows = horizon_rows or {}
+    horizon_lines = []
+    for minutes in (1, 2, 3, 5, 10, 30):
+        item = horizon_rows.get(minutes)
+        if item:
+            horizon_lines.append(
+                f"{minutes}m: {item['direction']} ({item['change_pct']:+.3f}%)"
+            )
+        else:
+            horizon_lines.append(f"{minutes}m: N/A")
+
     return (
-        f"{demo_label}\n"
-        f"💱 Currency Pair: {symbol}\n"
-        f"🕒 Jordan Time: {jordan_clock}\n"
-        f"⏱ Timeframe: {timeframe_label}\n"
-        f"Direction: {direction}"
+        "🐅 PUNJAB AI RESEARCH — " + timeframe_label + "\\n"
+        "🧪 EDUCATIONAL OBSERVATION ONLY — NO ORDERS\\n\\n"
+        f"📊 {symbol}\\n"
+        f"🕒 Jordan Time: {jordan_clock}\\n"
+        f"⏱ Timeframe: {timeframe_label}\\n"
+        f"🧭 {direction}\\n"
+        f"🔎 {confidence_label or 'RESEARCH ONLY'}\\n"
+        f"📌 MTF: {mtf_text or 'Not supplied'}\\n"
+        "📚 COMPLETED HISTORICAL PRICE WINDOWS — NOT A FORECAST\\n"
+        + " | ".join(horizon_lines) + "\\n"
+        f"🕯 Completed candle: {r.get('candle_time', 'UNKNOWN')}\\n\\n"
+        "⚠️ Historical observations do not predict future movement or provide entry timing. "
+        "No financial instructions or orders are provided."
     )
+
 
 def format_discord_report(r):
     if r["signal"] == "BULLISH":
@@ -1636,7 +1655,7 @@ def format_discord_report(r):
 def recent_horizon_research(as_of=None):
     """Describe completed historical 1-minute price windows; never forecast future movement."""
     # Requested completed 1-minute historical windows; descriptive only.
-    horizons = (1, 2, 3, 5, 10)
+    horizons = (1, 2, 3, 5, 10, 30, 60)
     observations = {}
     for symbol in SYMBOLS:
         if API_RATE_LIMITED:
@@ -1747,7 +1766,7 @@ def format_single_telegram_brief(
     for symbol in SYMBOLS:
         values = horizon_observations.get(symbol, {})
         parts = []
-        for minutes in (1, 2, 3, 5, 10):
+        for minutes in (1, 2, 3, 5, 10, 30, 60):
             item = values.get(minutes)
             if item:
                 parts.append(f"{minutes}m {item['direction']} {item['change_pct']:+.3f}%")
