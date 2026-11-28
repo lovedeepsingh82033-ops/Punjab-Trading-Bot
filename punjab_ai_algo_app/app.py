@@ -1,6 +1,10 @@
-import streamlit as st
-import pandas as pd
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+import streamlit as st
 
 st.set_page_config(
     page_title="PUNJAB AI ALGO",
@@ -8,6 +12,8 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+DB_PATH = Path(__file__).with_name("research_history.sqlite3")
 
 st.markdown("""
 <style>
@@ -52,20 +58,25 @@ st.markdown("""
 <div class="hero">
   <div class="brand">⚡ PUNJAB <span style="color:#27e7d1">AI ALGO</span></div>
   <div class="sub">MARKET INTELLIGENCE · EDUCATIONAL RESEARCH / PAPER DEMO</div>
-  <br><span class="pill">● DEMO MODE · EXECUTION DISABLED</span>
+  <br><span class="pill">● SIMULATION MODE · EXECUTION DISABLED</span>
 </div>
 """, unsafe_allow_html=True)
 
 st.warning(
-    "EDUCATIONAL DEMO ONLY — this dashboard does not provide trading instructions, "
-    "verified market signals, financial advice, broker access, or order execution. "
-    "Any sample observations are illustrative, not live market data."
+    "EDUCATIONAL DEMO ONLY — no live prices, trading signals, financial advice, "
+    "broker connection, or order execution. The chart below is randomly generated "
+    "illustrative data and must not be used to make financial decisions."
 )
 
+try:
+    jordan_now = datetime.now(ZoneInfo("Asia/Amman"))
+except Exception:
+    jordan_now = datetime.now(timezone.utc)
+
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("SYSTEM", "DEMO", "Illustrative research")
-m2.metric("MARKETS", "28 planned", "Coverage roadmap")
-m3.metric("RESEARCH VIEWS", "4", "M15 · M30 · H1 · H4")
+m1.metric("SYSTEM", "DEMO", "Educational workspace")
+m2.metric("JORDAN TIME", jordan_now.strftime("%I:%M:%S %p"), jordan_now.strftime("%d %b %Y"))
+m3.metric("MARKET FEED", "SIMULATED", "Not connected to exchanges")
 m4.metric("EXECUTION", "DISABLED", "No broker connection")
 
 st.markdown("### 🌐 Market Research Terminal")
@@ -82,57 +93,116 @@ market_map = {
 }
 c1, c2 = st.columns([1.4, 1])
 with c1:
-    symbol = st.selectbox("Instrument", market_map[category])
+    symbol = st.selectbox("Instrument (for display only)", market_map[category])
 with c2:
-    timeframe = st.selectbox("Research timeframe", ["M15", "M30", "H1", "H4"])
+    timeframe = st.selectbox("Research timeframe", ["M1", "M2", "M3", "M10", "M30", "H1", "H4"])
 
-st.markdown(
-    '<div class="panel"><b>Research workspace</b><br>'
-    '<span style="color:#8daec4">Select a market and timeframe to view an educational '
-    'research note. No BUY/SELL instruction is generated.</span></div>',
-    unsafe_allow_html=True,
+st.markdown("### 📊 Simulated Market Chart")
+st.caption("Illustrative random walk only — not live or historical market data, not a forecast.")
+seed = sum(ord(ch) for ch in f"{category}-{symbol}-{timeframe}")
+series = pd.Series(range(60), dtype="float64")
+# Deterministic, synthetic values make the demo repeatable between reruns.
+steps = [(((i * 17 + seed) % 13) - 6) / 10 for i in range(60)]
+values = [100.0]
+for step in steps[1:]:
+    values.append(values[-1] + step)
+chart = pd.DataFrame({"Synthetic index": values}, index=series.astype(int))
+st.line_chart(chart, use_container_width=True)
+
+st.markdown("### 📝 Research Snapshot")
+st.write(
+    f"Selected workspace: **{category} · {symbol} · {timeframe}**. "
+    "Use the journal below to write a learning note. The app does not calculate "
+    "UP/DOWN directions or recommend trades."
 )
-if st.button("✦ Generate Research Snapshot", use_container_width=True):
-    st.session_state["research_selection"] = (category, symbol, timeframe)
 
-if "research_selection" in st.session_state:
-    selected_category, selected_symbol, selected_tf = st.session_state["research_selection"]
-    st.info(
-        f"Research snapshot selected: {selected_category} · {selected_symbol} · {selected_tf}. "
-        "Live data is not connected. Add a verified historical dataset before drawing "
-        "any market conclusions."
+def init_db():
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS research_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                category TEXT NOT NULL,
+                instrument TEXT NOT NULL,
+                timeframe TEXT NOT NULL,
+                note TEXT NOT NULL
+            )
+        """)
+        connection.commit()
+
+def save_note(note_text):
+    with sqlite3.connect(DB_PATH) as connection:
+        connection.execute(
+            "INSERT INTO research_notes (created_at, category, instrument, timeframe, note) VALUES (?, ?, ?, ?, ?)",
+            (datetime.now(ZoneInfo("Asia/Amman")).isoformat(timespec="seconds"),
+             category, symbol, timeframe, note_text.strip()),
+        )
+        connection.commit()
+
+def load_notes():
+    with sqlite3.connect(DB_PATH) as connection:
+        return pd.read_sql_query(
+            "SELECT created_at AS 'Jordan time', category AS 'Category', "
+            "instrument AS 'Instrument', timeframe AS 'Timeframe', note AS 'Research note' "
+            "FROM research_notes ORDER BY id DESC",
+            connection,
+        )
+
+init_db()
+with st.form("research_journal_form", clear_on_submit=True):
+    note_text = st.text_area(
+        "Your educational observation",
+        placeholder="Example: I am learning how to identify chart ranges...",
+        max_chars=2000,
     )
+    submitted = st.form_submit_button("💾 Save Research Note", use_container_width=True)
+    if submitted:
+        if note_text.strip():
+            save_note(note_text)
+            st.success("Research note saved in this app's local SQLite database.")
+        else:
+            st.error("Please write a note before saving.")
 
-st.markdown("### 📊 Observation Board")
-observations = pd.DataFrame([
-    {"Instrument": "EUR/USD", "View": "Trend structure study", "Timeframe": "H1", "Label": "DEMO"},
-    {"Instrument": "GBP/USD", "View": "Range behaviour study", "Timeframe": "M30", "Label": "DEMO"},
-    {"Instrument": "USD/JPY", "View": "Volatility study", "Timeframe": "H4", "Label": "DEMO"},
-    {"Instrument": "XAU/USD", "View": "Macro context study", "Timeframe": "H1", "Label": "DEMO"},
-    {"Instrument": "BTC/USD", "View": "Historical movement study", "Timeframe": "M15", "Label": "DEMO"},
-])
-st.dataframe(observations, use_container_width=True, hide_index=True)
+st.markdown("### 🗂️ Research History")
+history = load_notes()
+if history.empty:
+    st.info("No saved notes yet. Add an educational observation above.")
+else:
+    st.dataframe(history, use_container_width=True, hide_index=True)
+    st.download_button(
+        "⬇️ Download Research History (CSV)",
+        data=history.to_csv(index=False).encode("utf-8"),
+        file_name="punjab_ai_algo_research_history.csv",
+        mime="text/csv",
+        use_container_width=True,
+    )
 
 st.markdown("### 🧩 Platform Modules")
 a, b, c = st.columns(3)
 with a:
-    st.markdown('<div class="panel"><h3>📈 Research Library</h3><p>Educational market concepts, chart terminology and historical study notes.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel"><h3>📈 Demo Chart</h3><p>Generated synthetic values for interface testing and chart-reading practice.</p></div>', unsafe_allow_html=True)
 with b:
-    st.markdown('<div class="panel"><h3>🗂️ Paper Journal</h3><p>Record hypothetical observations and review them without real-money activity.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel"><h3>🗂️ Research Journal</h3><p>Save learning notes locally and export them as CSV.</p></div>', unsafe_allow_html=True)
 with c:
-    st.markdown('<div class="panel"><h3>🤖 Telegram Updates</h3><p>Planned bot notices for platform status and educational research summaries.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel"><h3>🕒 Jordan Clock</h3><p>Current time displayed using the Asia/Amman timezone.</p></div>', unsafe_allow_html=True)
 
 st.markdown("### 🛡️ System & Data Status")
 s1, s2 = st.columns(2)
 with s1:
-    st.success("App interface: deployed starter dashboard")
-    st.write("Market feed: not connected")
-    st.write("Persistent research history: not configured")
+    st.success("App interface: demo dashboard")
+    st.write("Chart data: synthetic simulation only")
+    st.write("Research journal: local SQLite storage enabled")
 with s2:
-    st.info("Telegram integration: pending secure hosting setup")
-    st.write("Broker connection: disabled")
-    st.write("Order execution: disabled")
+    st.info("Jordan clock: enabled")
+    st.write("Live market feed: not connected")
+    st.write("Telegram integration: separate setup required")
+    st.write("Broker connection and order execution: disabled")
 
+st.caption(
+    "Storage note: SQLite data is stored on the app host. Some hosting platforms may "
+    "reset local files during redeploys or restarts; use managed database storage for "
+    "reliable long-term cloud persistence."
+)
 st.divider()
 st.caption(
     "PUNJAB AI ALGO · Educational research / paper demo only · "
