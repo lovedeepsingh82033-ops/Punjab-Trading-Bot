@@ -167,6 +167,9 @@ def handle_message(message):
 
     if command in {"/start", "/help"}:
         send_message(chat_id, render_research_command(command))
+        send_model_menu(chat_id)
+    elif command == "/models":
+        send_model_menu(chat_id)
     elif command == "/status":
         send_message(
             chat_id,
@@ -237,8 +240,11 @@ def main():
                 offset = update["update_id"] + 1
 
                 message = update.get("message")
+                callback = update.get("callback_query")
                 if message:
                     handle_message(message)
+                elif callback:
+                    handle_callback_query(callback)
 
         except requests.RequestException as exc:
             log_safe_error("Telegram connection failed", exc)
