@@ -17,6 +17,35 @@ if not TOKEN:
 
 API_URL = f"https://api.telegram.org/bot{TOKEN}"
 
+MODEL_OPTIONS = ["Solari 2.0", "Lumina 3.5", "AstraQ 1.4", "Korra 2.4", "Cognimatic 4.1", "NeoVision 3.6"]
+
+
+def model_menu_keyboard():
+    rows = []
+    for index in range(0, len(MODEL_OPTIONS), 2):
+        rows.append([{"text": name, "callback_data": "model:" + name}
+                     for name in MODEL_OPTIONS[index:index + 2]])
+    rows.append([{"text": "Back to Menu", "callback_data": "back_menu"}])
+    return {"inline_keyboard": rows}
+
+
+def send_model_menu(chat_id):
+    send_message(
+        chat_id,
+        "🤖 Select AI Model:\\n\\nChoose a model label. These six names are menu options only; "
+        "they are not connected AI providers. Demo/learning use only.",
+        reply_markup=model_menu_keyboard()
+    )
+
+
+def answer_callback(callback_id, text=""):
+    response = requests.post(
+        f"{API_URL}/answerCallbackQuery",
+        json={"callback_query_id": callback_id, "text": text},
+        timeout=20
+    )
+    response.raise_for_status()
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s"
@@ -31,7 +60,7 @@ def log_safe_error(context, exc):
 def get_updates(offset=None):
     params = {
         "timeout": 25,
-        "allowed_updates": ["message"]
+        "allowed_updates": ["message", "callback_query"]
     }
 
     if offset is not None:
@@ -52,7 +81,7 @@ def get_updates(offset=None):
     return data.get("result", [])
 
 
-def send_message(chat_id, message):
+def send_message(chat_id, message, reply_markup=None):
     response = requests.post(
         f"{API_URL}/sendMessage",
         data={
@@ -148,6 +177,37 @@ def handle_message(message):
         send_message(chat_id, render_research_command(command))
     elif command.startswith("/"):
         send_message(chat_id, "Unknown command. Send /help.")
+
+
+def handle_callback_query(callback):
+    message = callback.get("message", {})
+    chat_id = (message.get("chat") or {}).get("id")
+    sender_id = (callback.get("from") or {}).get("id")
+    callback_id = callback.get("id")
+    data = callback.get("data", "")
+
+    if not is_authorized_chat(chat_id) or str(sender_id) != str(chat_id):
+        answer_callback(callback_id, "Not authorized.")
+        return
+
+    if data.startswith("model:"):
+        selected = data.split(":", 1)[1]
+        if selected not in MODEL_OPTIONS:
+            answer_callback(callback_id, "Unknown option.")
+            return
+        answer_callback(callback_id, "Selected: " + selected)
+        send_message(
+            chat_id,
+            f"Selected menu option: {selected}\\n\\n"
+            "This is only a menu label; no AI provider is connected and no trading signal is generated."
+        )
+    elif data == "back_menu":
+        answer_callback(callback_id, "Back to menu")
+        send_message(chat_id, "🤖 Punjab Trading Bot Menu",
+                     {"inline_keyboard": [[{"text": "Select AI Model", "callback_data": "open_models"}]]})
+    elif data == "open_models":
+        answer_callback(callback_id)
+        send_model_menu(chat_id)
 
 
 def get_initial_offset():
